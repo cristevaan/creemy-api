@@ -1,5 +1,5 @@
-from recommendation import recommend
-from scoring import budget_effect, fits_budget, max_people, people_range, pick_variant
+from recommendations.recommendation import recommend
+from recommendations.scoring import budget_effect, fits_budget, max_people, people_range, pick_variant
 
 VARIANTS = [{"nama": "a", "harga": 160000, "estimasi_orang": "8"},
             {"nama": "b", "harga": 300000, "estimasi_orang": "16"},

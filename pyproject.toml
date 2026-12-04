@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+# agar test bisa import package dari root proyek (api, recommendations)
+pythonpath = ["."]
+testpaths = ["tests"]

@@ -1,0 +1,5 @@
+fastapi[standard]
+sentence-transformers
+numpy
+pandas
+pytest

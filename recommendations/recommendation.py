@@ -3,8 +3,8 @@ import json
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
-from build_embeddings import MODEL, OUT
-from scoring import budget_effect, fits_budget, fits_people, people_effect, pick_variant
+from recommendations.build_embeddings import MODEL, OUT
+from recommendations.scoring import budget_effect, fits_budget, fits_people, people_effect, pick_variant
 
 # Dimuat sekali saat import, bukan tiap panggilan.
 _model = SentenceTransformer(MODEL)
@@ -14,17 +14,21 @@ _items = json.loads((OUT / "items.json").read_text(encoding="utf-8"))
 LABELS = sorted({item["label"] for item in _items})
 
 
+class InvalidInputError(ValueError):
+    """Input dari pemanggil tidak valid. Dipisah dari ValueError lain agar API bisa membalas 422."""
+
+
 def _check_labels(label: list[str] | None) -> None:
     if label is None:
         return
     unknown = [name for name in label if name not in LABELS]
     if unknown:
-        raise ValueError(f"Label tidak dikenal: {unknown}. Label yang valid: {LABELS}")
+        raise InvalidInputError(f"Label tidak dikenal: {unknown}. Label yang valid: {LABELS}")
 
 
 def _check_budget(budget: int | None) -> None:
     if budget is not None and budget <= 0:
-        raise ValueError(f"Budget harus lebih dari 0, dapat: {budget}")
+        raise InvalidInputError(f"Budget harus lebih dari 0, dapat: {budget}")
 
 
 def _similarities(query: str) -> np.ndarray:
@@ -43,8 +47,8 @@ def recommend(query: str = "", label: list[str] | None = None, budget: int | Non
     - query: HANYA aspek desain (jenis acara, tema, karakter, warna, gaya). Jangan masukkan harga
       atau jumlah orang; itu masuk ke budget/people. Boleh kosong kalau user tidak menyebut desain.
     - label: isi hanya kalau user menyebut jenis kue, mis. ["bento cake"] atau ["bento cake", "cupcake"].
-      Harus salah satu dari LABELS; label lain -> ValueError.
-    - budget: rupiah, bulat, > 0 (selain itu ValueError). "200rb" / "200 ribu" -> 200000. Rentang "100-200rb" -> batas atasnya.
+      Harus salah satu dari LABELS; label lain -> InvalidInputError.
+    - budget: rupiah, bulat, > 0 (selain itu InvalidInputError). "200rb" / "200 ribu" -> 200000. Rentang "100-200rb" -> batas atasnya.
     - budget_strict: True kalau user memberi batas atas tegas ("max", "maksimal", "di bawah",
       "kurang dari", "jangan lebih dari") -> harga < budget. Selain itu ("sekitar", "budget 200rb",
       "200rb-an") False -> harga <= budget.
