@@ -48,7 +48,10 @@ def test_tool_call_returns_cakes_with_image_url(monkeypatch):
     assert body["cakes"][0]["gambar"].startswith("http://test/images/")
     # LLM menerima hasil tool tanpa link gambar
     tool_result = fake.sent_conversations[1][-1]
-    assert tool_result["role"] == "tool" and "gambar" not in tool_result["content"]
+    assert tool_result["role"] == "tool"
+    # cek key-nya, bukan substring: deskripsi bisa berisi kata seperti "menggambarkan"
+    for cake in json.loads(tool_result["content"]):
+        assert "gambar" not in cake
 
 
 def test_reply_without_tool_has_no_cakes(monkeypatch):
