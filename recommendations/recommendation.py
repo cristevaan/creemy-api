@@ -12,6 +12,8 @@ _emb = np.load(OUT / "embeddings.npy")
 _items = json.loads((OUT / "items.json").read_text(encoding="utf-8"))
 
 LABELS = sorted({item["label"] for item in _items})
+# Jumlah contoh desain di cake_class_info.
+EXAMPLE_COUNT = 3
 
 
 class InvalidInputError(ValueError):
@@ -90,6 +92,22 @@ def recommend(query: str = "", label: list[str] | None = None, budget: int | Non
     else:
         results.sort(key=lambda r: r["varian_cocok"]["harga"])  # tanpa desain: termurah dulu
     return results[:top_k]
+
+
+def cake_class_info(label: str) -> dict:
+    """Info satu jenis kue: semua variannya (termurah dulu) dan beberapa contoh desain.
+
+    Varian diambil dari desain pertama, karena semua desain satu label punya varian yang sama
+    (dijaga oleh test_class_variants_are_the_same).
+    """
+    _check_labels([label])
+    items = [item for item in _items if item["label"] == label]
+    return {
+        "label": label,
+        "varian": sorted(items[0]["varian"], key=lambda variant: variant["harga"]),
+        # Disalin: API mengubah "gambar" jadi URL, dan itu tidak boleh mengubah _items.
+        "contoh": [dict(item) for item in items[:EXAMPLE_COUNT]],
+    }
 
 
 if __name__ == "__main__":

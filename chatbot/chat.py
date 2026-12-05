@@ -3,7 +3,8 @@ import os
 
 from groq import Groq, GroqError
 
-from recommendations.recommendation import LABELS, InvalidInputError, recommend
+from classifier.classifier import classify
+from recommendations.recommendation import LABELS, InvalidInputError, cake_class_info, recommend
 
 # "or", bukan default get(): baris "GROQ_MODEL=" yang kosong di .env juga harus jatuh ke default.
 MODEL = os.environ.get("GROQ_MODEL") or "openai/gpt-oss-120b"
@@ -11,6 +12,10 @@ MODEL = os.environ.get("GROQ_MODEL") or "openai/gpt-oss-120b"
 MAX_TOOL_ROUNDS = 3
 # Sedikit saja: hemat token dan kartu kue di chat tidak terlalu ramai.
 TOP_K = 3
+# Di bawah ini gambar dianggap tidak dikenali (mis. bukan kue).
+MIN_CONFIDENCE = 0.6
+# Dipakai kalau user mengirim gambar tanpa teks.
+DEFAULT_IMAGE_QUESTION = "Kue apa ini dan berapa harganya?"
 
 # Dibuat sekali saat import. None kalau key belum diisi, agar /recommend tetap jalan tanpa key.
 _client = Groq() if os.environ.get("GROQ_API_KEY") else None
@@ -19,7 +24,8 @@ SYSTEM_PROMPT = """Kamu adalah asisten toko kue dari 'Creamy Dreamy Cake', berna
 - Hanya bahas kue Creemy. Tolak pertanyaan di luar itu dengan sopan.
 - Untuk mencari kue, pakai tool recommend_cakes. Jangan mengarang kue, harga, atau porsi yang tidak ada di hasil tool.
 - "harga" di hasil tool adalah harga mulai, jadi sampaikan sebagai "mulai dari Rp...".
-- Gambar kue sudah ditampilkan aplikasi, jadi jangan menulis link gambar."""
+- Gambar kue sudah ditampilkan aplikasi, jadi jangan menulis link gambar.
+- [Info gambar] di pesan user adalah hasil pengenalan gambar kiriman user oleh sistem. Sebutkan jenis kuenya dan semua variannya dari info itu (termurah dulu, "mulai dari Rp..."). Kalau gambar tidak dikenali, sampaikan dengan sopan dan tawarkan jenis kue yang tersedia."""
 
 RECOMMEND_TOOL = {
     "type": "function",
@@ -64,17 +70,23 @@ class ChatError(Exception):
     """Groq gagal, atau bot terlalu banyak memanggil tool. API membalas 502."""
 
 
-def chat(messages: list[dict]) -> tuple[str, list[dict]]:
+def chat(messages: list[dict], image: bytes | None = None) -> tuple[str, list[dict]]:
     """Balas pesan terakhir user.
 
     messages: riwayat percakapan [{"role": "user" | "assistant", "content": "..."}].
-    Hasil: (teks balasan bot, kue dari tool-call terakhir; [] kalau bot tidak mencari kue).
+    image: gambar kue kiriman user untuk pesan terakhir (opsional). Gambar tidak valid -> InvalidImageError.
+    Hasil: (teks balasan bot, kue dari tool-call terakhir; kalau tidak ada tool-call,
+    contoh desain dari gambar, atau [] kalau tidak ada gambar).
     """
     if _client is None:
         raise MissingApiKeyError("GROQ_API_KEY belum diisi")
 
-    conversation = [{"role": "system", "content": SYSTEM_PROMPT}, *messages]
     cakes = []
+    if image is not None:
+        note, cakes = _describe_image(image)
+        messages = _add_note_to_last_message(messages, note)
+
+    conversation = [{"role": "system", "content": SYSTEM_PROMPT}, *messages]
     for round_number in range(MAX_TOOL_ROUNDS + 1):
         message = _ask_groq(conversation)
         if not message.tool_calls:
@@ -93,6 +105,26 @@ def chat(messages: list[dict]) -> tuple[str, list[dict]]:
             conversation.append({"role": "tool", "tool_call_id": tool_call.id, "content": result})
 
     raise ChatError(f"Bot memanggil tool lebih dari {MAX_TOOL_ROUNDS} kali")
+
+
+def _describe_image(image: bytes) -> tuple[str, list[dict]]:
+    """Catatan hasil klasifikasi gambar untuk LLM, dan contoh desain untuk ditampilkan."""
+    label, confidence = classify(image)
+    if confidence < MIN_CONFIDENCE:
+        note = f"[Info gambar] Gambar tidak dikenali sebagai kue Creemy. Jenis kue yang tersedia: {', '.join(LABELS)}"
+        return note, []
+
+    info = cake_class_info(label)
+    variants = json.dumps(info["varian"], ensure_ascii=False)
+    note = f"[Info gambar] Gambar terdeteksi sebagai '{label}' (yakin {confidence:.0%}). Varian: {variants}"
+    return note, info["contoh"]
+
+
+def _add_note_to_last_message(messages: list[dict], note: str) -> list[dict]:
+    # Salinan baru: list milik pemanggil tidak diubah.
+    last = messages[-1]
+    text = last["content"].strip() or DEFAULT_IMAGE_QUESTION
+    return [*messages[:-1], {**last, "content": f"{text}\n\n{note}"}]
 
 
 def _ask_groq(conversation: list[dict]):

@@ -1,3 +1,5 @@
+import base64
+import binascii
 import os
 from typing import Literal
 from urllib.parse import quote
@@ -7,12 +9,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from chatbot.chat import ChatError, MissingApiKeyError, chat
+from classifier.classifier import MAX_IMAGE_BYTES, InvalidImageError
 from recommendations.recommendation import LABELS, InvalidInputError, recommend
 
 # Lebih dari ini respons terlalu besar untuk konteks LLM, dan skor di bawahnya sudah tidak relevan.
 MAX_TOP_K = 20
 # Client mengirim seluruh riwayat tiap request (server tidak menyimpan chat), jadi dibatasi.
 MAX_CHAT_MESSAGES = 20
+# base64 membuat data 4/3 kali lebih besar. Batas kasar sebelum decode; batas pastinya dicek classifier.
+MAX_IMAGE_BASE64_CHARS = MAX_IMAGE_BYTES * 4 // 3 + 4
 
 # Awalan URL gambar, mis. "http://localhost:8000/images/" atau URL CDN. Wajib diisi.
 IMAGE_BASE_URL = os.environ.get("IMAGE_BASE_URL", "")
@@ -44,6 +49,12 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=MAX_CHAT_MESSAGES)
+    image: str | None = Field(
+        default=None,
+        max_length=MAX_IMAGE_BASE64_CHARS,
+        description="Gambar kue (JPEG/PNG/WebP, maks. 5 MB) untuk pesan terakhir, "
+                    "dalam base64 tanpa awalan \"data:image/...;base64,\"",
+    )
 
 
 def image_url(image_path: str) -> str:
@@ -82,9 +93,18 @@ def chat_with_bot(request: ChatRequest) -> dict:
     if request.messages[-1].role != "user":
         raise HTTPException(status_code=422, detail="Pesan terakhir harus dari user")
 
+    image = None
+    if request.image is not None:
+        try:
+            image = base64.b64decode(request.image, validate=True)
+        except binascii.Error:
+            raise HTTPException(status_code=422, detail="image harus berupa base64 yang valid")
+
     messages = [message.model_dump() for message in request.messages]
     try:
-        reply, cakes = chat(messages)
+        reply, cakes = chat(messages, image)
+    except InvalidImageError as error:
+        raise HTTPException(status_code=422, detail=str(error))
     except MissingApiKeyError as error:
         raise HTTPException(status_code=503, detail=str(error))
     except ChatError as error:

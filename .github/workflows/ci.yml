@@ -7,7 +7,7 @@ on:
   pull_request:
     branches: [main, dev]
     paths-ignore: ["notebook/**", "**.md"]
-  # tombol "Run workflow" di tab Actions, mis. untuk rebuild image setelah data.csv di Gist berubah
+  # tombol "Run workflow" di tab Actions, untuk rebuild image tanpa membuat commit
   workflow_dispatch:
 
 jobs:
@@ -20,11 +20,6 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-
-      - name: Download data.csv
-        run: curl -fsSL "$DATA_CSV_URL" -o recommendations/data.csv
-        env:
-          DATA_CSV_URL: ${{ secrets.DATA_CSV_URL }}
 
       - name: Cache model HuggingFace
         uses: actions/cache@v6
@@ -51,11 +46,6 @@ jobs:
       PUSH_IMAGE: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download data.csv
-        run: curl -fsSL "$DATA_CSV_URL" -o recommendations/data.csv
-        env:
-          DATA_CSV_URL: ${{ secrets.DATA_CSV_URL }}
 
       - uses: docker/setup-buildx-action@v4
 

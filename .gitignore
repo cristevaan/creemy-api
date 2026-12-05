@@ -222,6 +222,5 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# data files
-data.csv
+# dibangun ulang dari recommendations/data.csv
 index/

@@ -10,6 +10,24 @@ uvicorn api.main:app --env-file .env --port 8080 # Swagger: http://localhost:808
 pytest
 ```
 
+`classifier/model/model.tflite` (model klasifikasi gambar dari `notebook/cake_image_classification.ipynb`)
+dan `labels.txt` ikut di-commit, begitu juga `recommendations/data.csv`. Kalau model dilatih ulang, salin
+hasil ekspor notebook (`my_model/tflite/model.tflite`) ke folder itu lalu commit. `labels.txt` harus cocok
+dengan model.
+
+## Kirim gambar ke /chat
+
+Field `image` (opsional) berisi gambar kue untuk pesan terakhir: JPEG/PNG/WebP, maks. 5 MB, base64 tanpa
+awalan `data:image/...;base64,`. Teks pesan boleh kosong.
+
+```json
+{"messages": [{"role": "user", "content": "kisaran harganya berapa?"}], "image": "<base64>"}
+```
+
+Server menebak jenis kuenya, lalu bot menjelaskan semua varian dan harganya. `cakes` berisi 3 contoh desain
+jenis itu (tanpa `score`/`reasons`), atau hasil `recommend_cakes` kalau bot juga mencari desain tertentu.
+Gambar yang tidak dikenali (confidence < 0,6) dibalas dengan daftar jenis kue yang tersedia.
+
 ## CI & Docker
 
 `.github/workflows/ci.yml` berjalan saat push/PR ke `main` & `dev` (atau tombol "Run workflow"):
@@ -22,7 +40,6 @@ Secret GitHub yang dibutuhkan (Settings → Secrets and variables → Actions):
 |---|---|
 | `DOCKERHUB_USERNAME` | username DockerHub |
 | `DOCKERHUB_TOKEN` | Access Token DockerHub (bukan password) |
-| `DATA_CSV_URL` | URL raw `data.csv` (mis. raw URL Secret Gist tanpa hash commit) |
 
 Image berisi index + model, tapi tidak berisi `.env` dan gambar kue. Menjalankan image:
 

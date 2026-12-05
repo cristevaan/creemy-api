@@ -1,4 +1,7 @@
-from recommendations.recommendation import recommend
+import pytest
+
+from recommendations.recommendation import (EXAMPLE_COUNT, LABELS, InvalidInputError, _items,
+                                            cake_class_info, recommend)
 from recommendations.scoring import budget_effect, fits_budget, max_people, people_range, pick_variant
 
 VARIANTS = [{"nama": "a", "harga": 160000, "estimasi_orang": "8"},
@@ -66,3 +69,25 @@ if __name__ == "__main__":
     test_invalid_budget()
     test_recommend_filters()
     print("Semua test lulus.")
+
+
+def test_class_variants_are_the_same():
+    # cake_class_info memakai varian desain pertama, jadi semua desain satu label harus punya varian sama.
+    # Kalau test ini gagal, data.csv berubah dan cake_class_info perlu diubah juga.
+    for label in LABELS:
+        variant_lists = [item["varian"] for item in _items if item["label"] == label]
+        first = sorted(variant_lists[0], key=lambda variant: variant["nama"])
+        for variants in variant_lists:
+            assert sorted(variants, key=lambda variant: variant["nama"]) == first, label
+
+
+def test_cake_class_info():
+    info = cake_class_info("bento cake")
+
+    prices = [variant["harga"] for variant in info["varian"]]
+    assert prices == sorted(prices)
+    assert len(info["contoh"]) == EXAMPLE_COUNT
+    assert all(cake["label"] == "bento cake" for cake in info["contoh"])
+
+    with pytest.raises(InvalidInputError):
+        cake_class_info("dimsum")

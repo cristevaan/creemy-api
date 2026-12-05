@@ -3,4 +3,6 @@ sentence-transformers
 numpy
 pandas
 groq
+ai-edge-litert
+Pillow
 pytest

@@ -8,7 +8,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
-# data.csv diunduh CI sebelum build. Langkah ini membuat index sekaligus menyimpan model HF di image,
+# data.csv ikut di repo. Langkah ini membuat index sekaligus menyimpan model HF di image,
 # jadi container tidak perlu download apa pun saat start.
 RUN python -m recommendations.build_embeddings
 # model sudah ada di image, jadi jangan cek ke HuggingFace tiap start

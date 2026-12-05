@@ -95,3 +95,69 @@ def test_invalid_messages_are_rejected():
     for body in invalid_bodies:
         response = client.post("/chat", json=body)
         assert response.status_code == 422, body
+
+
+# base64 dari b"gambar". Isinya tidak penting di test yang memakai classifier palsu.
+FAKE_IMAGE = "Z2FtYmFy"
+
+
+def ask_with_image(text, image=FAKE_IMAGE):
+    return client.post("/chat", json={"messages": [{"role": "user", "content": text}], "image": image})
+
+
+def fake_classifier(label, confidence):
+    return lambda image: (label, confidence)
+
+
+def test_image_shows_class_examples(monkeypatch):
+    fake = FakeGroq([text_reply("Ini bento cake"), text_reply("Ini bento cake")])
+    monkeypatch.setattr(chat_module, "_client", fake)
+    monkeypatch.setattr(chat_module, "classify", fake_classifier("bento cake", 0.9))
+
+    first = ask_with_image("")
+    second = ask_with_image("")
+
+    assert first.status_code == 200
+    cakes = first.json()["cakes"]
+    assert len(cakes) == 3
+    assert all(cake["label"] == "bento cake" for cake in cakes)
+    assert cakes[0]["gambar"].startswith("http://test/images/")
+    # Request kedua harus sama: URL gambar tidak boleh menempel dua kali ke data katalog.
+    assert second.json()["cakes"] == cakes
+
+    # Teks kosong diganti pertanyaan bawaan, lalu info kelas disisipkan untuk LLM.
+    sent_text = fake.sent_conversations[0][-1]["content"]
+    assert sent_text.startswith(chat_module.DEFAULT_IMAGE_QUESTION)
+    assert "[Info gambar]" in sent_text and "bento cake" in sent_text
+
+
+def test_unrecognized_image_has_no_cakes(monkeypatch):
+    fake = FakeGroq([text_reply("Maaf, gambarnya tidak dikenali")])
+    monkeypatch.setattr(chat_module, "_client", fake)
+    monkeypatch.setattr(chat_module, "classify", fake_classifier("cake", 0.3))
+
+    response = ask_with_image("ini kue apa?")
+
+    assert response.json()["cakes"] == []
+    sent_text = fake.sent_conversations[0][-1]["content"]
+    assert sent_text.startswith("ini kue apa?")
+    assert "tidak dikenali" in sent_text
+
+
+def test_tool_call_replaces_image_examples(monkeypatch):
+    fake = FakeGroq([tool_reply({"label": ["bento cake"], "query": "pink"}), text_reply("Ini yang pink")])
+    monkeypatch.setattr(chat_module, "_client", fake)
+    monkeypatch.setattr(chat_module, "classify", fake_classifier("bento cake", 0.9))
+
+    cakes = ask_with_image("ada yang warna pink?").json()["cakes"]
+
+    # Hasil recommend() punya "score", contoh dari cake_class_info tidak.
+    assert cakes and all("score" in cake for cake in cakes)
+
+
+def test_invalid_image_is_422(monkeypatch):
+    # Classifier asli: data yang bukan gambar harus ditolak sebelum sampai ke LLM.
+    monkeypatch.setattr(chat_module, "_client", FakeGroq([]))
+
+    assert ask_with_image("kue apa?", image="bukan base64!").status_code == 422
+    assert ask_with_image("kue apa?", image=FAKE_IMAGE).status_code == 422
