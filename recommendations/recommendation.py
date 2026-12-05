@@ -43,20 +43,15 @@ def recommend(query: str = "", label: list[str] | None = None, budget: int | Non
               budget_strict: bool = False, people: int | None = None, top_k: int = 5) -> list[dict]:
     """Rekomendasi desain kue (satu hasil = satu gambar beserta semua variannya).
 
-    Aturan untuk LLM yang mem-parsing pesan user:
-    - query: HANYA aspek desain (jenis acara, tema, karakter, warna, gaya). Jangan masukkan harga
-      atau jumlah orang; itu masuk ke budget/people. Boleh kosong kalau user tidak menyebut desain.
-    - label: isi hanya kalau user menyebut jenis kue, mis. ["bento cake"] atau ["bento cake", "cupcake"].
-      Harus salah satu dari LABELS; label lain -> InvalidInputError.
-    - budget: rupiah, bulat, > 0 (selain itu InvalidInputError). "200rb" / "200 ribu" -> 200000. Rentang "100-200rb" -> batas atasnya.
-    - budget_strict: True kalau user memberi batas atas tegas ("max", "maksimal", "di bawah",
-      "kurang dari", "jangan lebih dari") -> harga < budget. Selain itu ("sekitar", "budget 200rb",
-      "200rb-an") False -> harga <= budget.
-    - people: jumlah orang, bulat.
+    - query: aspek desain (acara, tema, warna, gaya). Kosong -> urut dari yang termurah.
+    - label: filter jenis kue, harus ada di LABELS (selain itu InvalidInputError).
+    - budget: rupiah, > 0 (selain itu InvalidInputError).
+    - budget_strict: True -> harga < budget, False -> harga <= budget.
+    - people: jumlah orang.
+    Aturan cara LLM mengisi parameter ini ada di skema tool di chatbot/chat.py.
 
     Hasil: tiap item berisi data CSV (gambar, label, deskripsi, varian) ditambah
-    varian_cocok, score, similarity, reasons. "harga" di varian adalah harga MULAI, jadi
-    sampaikan ke user sebagai "mulai dari Rp...".
+    varian_cocok, score, similarity, reasons. "harga" di varian adalah harga MULAI.
     """
     _check_labels(label)
     _check_budget(budget)
