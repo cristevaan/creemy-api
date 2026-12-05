@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  # tombol "Run workflow" di tab Actions, mis. untuk rebuild image setelah data.csv di Gist berubah
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Download data.csv
+        run: curl -fsSL "$DATA_CSV_URL" -o recommendations/data.csv
+        env:
+          DATA_CSV_URL: ${{ secrets.DATA_CSV_URL }}
+
+      - name: Cache model HuggingFace
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ hashFiles('recommendations/build_embeddings.py') }}  # berganti kalau MODEL di file itu diubah
+
+      - name: Install dependencies
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      - name: Build index
+        run: python -m recommendations.build_embeddings
+
+      - name: Test
+        run: pytest
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      # Push hanya dari main/dev. PR dan "Run workflow" di branch lain cukup build saja.
+      PUSH_IMAGE: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download data.csv
+        run: curl -fsSL "$DATA_CSV_URL" -o recommendations/data.csv
+        env:
+          DATA_CSV_URL: ${{ secrets.DATA_CSV_URL }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Login DockerHub
+        if: env.PUSH_IMAGE == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Tentukan tag image
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/creemy-api
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
+            type=sha,prefix=sha-
+
+      - name: Build & push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: ${{ env.PUSH_IMAGE == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

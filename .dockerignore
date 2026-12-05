@@ -1,0 +1,11 @@
+.git
+.github
+.env
+.venv
+venv
+notebook
+tests
+**/__pycache__
+**/.pytest_cache
+# dibangun ulang di dalam image dari data.csv
+recommendations/index
