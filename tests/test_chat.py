@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 import chatbot.chat as chat_module
 from api.main import MAX_CHAT_MESSAGES, app
+from classifier.classifier import MIN_CONFIDENCE
 
 client = TestClient(app)
 
@@ -59,7 +60,7 @@ def test_reply_without_tool_has_no_cakes(monkeypatch):
 
     response = ask("halo")
 
-    assert response.json() == {"reply": "Halo!", "cakes": []}
+    assert response.json() == {"reply": "Halo!", "cakes": [], "classification": None}
 
 
 def test_invalid_tool_input_is_sent_back_to_llm(monkeypatch):
@@ -106,18 +107,26 @@ def ask_with_image(text, image=FAKE_IMAGE):
 
 
 def fake_classifier(label, confidence):
-    return lambda image: (label, confidence)
+    result = {
+        "label": label,
+        "confidence": confidence,
+        "recognized": confidence >= MIN_CONFIDENCE,
+        "probabilities": [{"label": label, "confidence": confidence}],
+    }
+    return lambda image: result
 
 
 def test_image_shows_class_examples(monkeypatch):
     fake = FakeGroq([text_reply("Ini bento cake"), text_reply("Ini bento cake")])
     monkeypatch.setattr(chat_module, "_client", fake)
-    monkeypatch.setattr(chat_module, "classify", fake_classifier("bento cake", 0.9))
+    classifier = fake_classifier("bento cake", 0.9)
+    monkeypatch.setattr(chat_module, "classify", classifier)
 
     first = ask_with_image("")
     second = ask_with_image("")
 
     assert first.status_code == 200
+    assert first.json()["classification"] == classifier(None)
     cakes = first.json()["cakes"]
     assert len(cakes) == 3
     assert all(cake["label"] == "bento cake" for cake in cakes)
@@ -139,6 +148,8 @@ def test_unrecognized_image_has_no_cakes(monkeypatch):
     response = ask_with_image("ini kue apa?")
 
     assert response.json()["cakes"] == []
+    # Data mentah tetap dikirim walau gambar tidak dikenali.
+    assert response.json()["classification"]["recognized"] is False
     sent_text = fake.sent_conversations[0][-1]["content"]
     assert sent_text.startswith("ini kue apa?")
     assert "tidak dikenali" in sent_text

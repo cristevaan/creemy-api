@@ -28,6 +28,34 @@ Server menebak jenis kuenya, lalu bot menjelaskan semua varian dan harganya. `ca
 jenis itu (tanpa `score`/`reasons`), atau hasil `recommend_cakes` kalau bot juga mencari desain tertentu.
 Gambar yang tidak dikenali (confidence < 0,6) dibalas dengan daftar jenis kue yang tersedia.
 
+Respons berisi `reply`, `cakes`, dan `classification`: hasil mentah model untuk gambar itu, atau `null` kalau
+request tanpa gambar. `classification` tetap diisi walau gambar tidak dikenali (`recognized: false`).
+
+```json
+{
+  "reply": "Ini bento cake ...",
+  "cakes": [ ... ],
+  "classification": {
+    "label": "bento cake",
+    "confidence": 0.9134,
+    "recognized": true,
+    "probabilities": [
+      {"label": "bento cake", "confidence": 0.9134},
+      {"label": "cupcake", "confidence": 0.0412},
+      ...
+    ]
+  }
+}
+```
+
+`probabilities` berisi semua label (9), terurut dari yang tertinggi. Angka 0–1, dibulatkan 4 desimal.
+
+## Klasifikasi gambar saja: /classify
+
+`POST /classify` dengan `{"image": "<base64>"}` (aturan gambar sama dengan `/chat`) mengembalikan objek
+`classification` di atas, tanpa LLM dan tanpa `GROQ_API_KEY`. Untuk contoh desain, panggil `/recommend` dengan
+`label` hasilnya.
+
 ## CI & Docker
 
 `.github/workflows/ci.yml` berjalan saat push/PR ke `main` & `dev` (atau tombol "Run workflow"):

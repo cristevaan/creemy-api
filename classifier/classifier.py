@@ -12,6 +12,10 @@ MODEL_DIR = Path(__file__).parent / "model"
 IMAGE_SIZE = (224, 224)
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 ALLOWED_FORMATS = ["JPEG", "PNG", "WEBP"]
+# Di bawah ini gambar dianggap tidak dikenali (mis. bukan kue).
+MIN_CONFIDENCE = 0.6
+# Cukup presisi untuk ditampilkan, dan JSON tetap mudah dibaca.
+CONFIDENCE_DECIMALS = 4
 
 # Dimuat sekali saat import, bukan tiap panggilan.
 _interpreter = Interpreter(model_path=str(MODEL_DIR / "model.tflite"))
@@ -29,9 +33,11 @@ class InvalidImageError(ValueError):
     """Gambar dari user tidak valid (rusak, terlalu besar, format salah). API membalas 422."""
 
 
-def classify(image_bytes: bytes) -> tuple[str, float]:
-    """Tebak jenis kue di gambar. Hasil: (label, confidence 0..1).
+def classify(image_bytes: bytes) -> dict:
+    """Tebak jenis kue di gambar.
 
+    Hasil: {"label", "confidence" (0..1), "recognized" (confidence >= MIN_CONFIDENCE),
+    "probabilities": [{"label", "confidence"}, ...] untuk semua label, terurut dari yang tertinggi}.
     Model selalu memilih salah satu label, juga untuk gambar yang bukan kue.
     """
     pixels = _to_pixels(image_bytes)
@@ -40,8 +46,28 @@ def classify(image_bytes: bytes) -> tuple[str, float]:
         _interpreter.invoke()
         probabilities = _interpreter.get_tensor(_output_index)[0]
 
-    best = int(probabilities.argmax())
-    return LABELS[best], float(probabilities[best])
+    ranked = _rank_labels(probabilities)
+    # Ambang dicek dengan nilai asli, sebelum dibulatkan, sama seperti sebelumnya.
+    recognized = ranked[0]["confidence"] >= MIN_CONFIDENCE
+    for item in ranked:
+        item["confidence"] = round(item["confidence"], CONFIDENCE_DECIMALS)
+
+    return {
+        "label": ranked[0]["label"],
+        "confidence": ranked[0]["confidence"],
+        "recognized": recognized,
+        "probabilities": ranked,
+    }
+
+
+def _rank_labels(probabilities: np.ndarray) -> list[dict]:
+    """Semua label dengan confidence aslinya, terurut dari yang tertinggi."""
+    ranked = []
+    for index, label in enumerate(LABELS):
+        ranked.append({"label": label, "confidence": float(probabilities[index])})
+    # sort() stabil: kalau seri, label yang lebih awal di labels.txt menang, sama seperti argmax.
+    ranked.sort(key=lambda item: item["confidence"], reverse=True)
+    return ranked
 
 
 def _to_pixels(image_bytes: bytes) -> np.ndarray:

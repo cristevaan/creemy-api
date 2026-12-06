@@ -12,8 +12,6 @@ MODEL = os.environ.get("GROQ_MODEL") or "openai/gpt-oss-120b"
 MAX_TOOL_ROUNDS = 3
 # Sedikit saja: hemat token dan kartu kue di chat tidak terlalu ramai.
 TOP_K = 3
-# Di bawah ini gambar dianggap tidak dikenali (mis. bukan kue).
-MIN_CONFIDENCE = 0.6
 # Dipakai kalau user mengirim gambar tanpa teks.
 DEFAULT_IMAGE_QUESTION = "Kue apa ini dan berapa harganya?"
 
@@ -70,27 +68,32 @@ class ChatError(Exception):
     """Groq gagal, atau bot terlalu banyak memanggil tool. API membalas 502."""
 
 
-def chat(messages: list[dict], image: bytes | None = None) -> tuple[str, list[dict]]:
+def chat(messages: list[dict], image: bytes | None = None) -> tuple[str, list[dict], dict | None]:
     """Balas pesan terakhir user.
 
     messages: riwayat percakapan [{"role": "user" | "assistant", "content": "..."}].
     image: gambar kue kiriman user untuk pesan terakhir (opsional). Gambar tidak valid -> InvalidImageError.
-    Hasil: (teks balasan bot, kue dari tool-call terakhir; kalau tidak ada tool-call,
-    contoh desain dari gambar, atau [] kalau tidak ada gambar).
+    Hasil: (reply, cakes, classification)
+    - reply: teks balasan bot.
+    - cakes: kue dari tool-call terakhir; kalau tidak ada tool-call, contoh desain dari gambar;
+      [] kalau tidak ada keduanya.
+    - classification: hasil classify() untuk gambar, atau None kalau tidak ada gambar.
     """
     if _client is None:
         raise MissingApiKeyError("GROQ_API_KEY belum diisi")
 
     cakes = []
+    classification = None
     if image is not None:
-        note, cakes = _describe_image(image)
+        classification = classify(image)
+        note, cakes = _describe_image(classification)
         messages = _add_note_to_last_message(messages, note)
 
     conversation = [{"role": "system", "content": SYSTEM_PROMPT}, *messages]
     for round_number in range(MAX_TOOL_ROUNDS + 1):
         message = _ask_groq(conversation)
         if not message.tool_calls:
-            return message.content or "", cakes
+            return message.content or "", cakes, classification
         if round_number == MAX_TOOL_ROUNDS:
             break
 
@@ -107,13 +110,14 @@ def chat(messages: list[dict], image: bytes | None = None) -> tuple[str, list[di
     raise ChatError(f"Bot memanggil tool lebih dari {MAX_TOOL_ROUNDS} kali")
 
 
-def _describe_image(image: bytes) -> tuple[str, list[dict]]:
+def _describe_image(classification: dict) -> tuple[str, list[dict]]:
     """Catatan hasil klasifikasi gambar untuk LLM, dan contoh desain untuk ditampilkan."""
-    label, confidence = classify(image)
-    if confidence < MIN_CONFIDENCE:
+    if not classification["recognized"]:
         note = f"[Info gambar] Gambar tidak dikenali sebagai kue Creemy. Jenis kue yang tersedia: {', '.join(LABELS)}"
         return note, []
 
+    label = classification["label"]
+    confidence = classification["confidence"]
     info = cake_class_info(label)
     variants = json.dumps(info["varian"], ensure_ascii=False)
     note = f"[Info gambar] Gambar terdeteksi sebagai '{label}' (yakin {confidence:.0%}). Varian: {variants}"

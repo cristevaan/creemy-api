@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from chatbot.chat import ChatError, MissingApiKeyError, chat
-from classifier.classifier import MAX_IMAGE_BYTES, InvalidImageError
+from classifier.classifier import MAX_IMAGE_BYTES, InvalidImageError, classify
 from recommendations.recommendation import LABELS, InvalidInputError, recommend
 
 # Lebih dari ini respons terlalu besar untuk konteks LLM, dan skor di bawahnya sudah tidak relevan.
@@ -57,9 +57,23 @@ class ChatRequest(BaseModel):
     )
 
 
+class ClassifyRequest(BaseModel):
+    image: str = Field(
+        max_length=MAX_IMAGE_BASE64_CHARS,
+        description="Gambar kue (JPEG/PNG/WebP, maks. 5 MB) dalam base64 tanpa awalan \"data:image/...;base64,\"",
+    )
+
+
 def image_url(image_path: str) -> str:
     # mis. "2 tier cake/a.webp" -> IMAGE_BASE_URL + "2%20tier%20cake/a.webp"
     return IMAGE_BASE_URL + quote(image_path)
+
+
+def decode_image(image_base64: str) -> bytes:
+    try:
+        return base64.b64decode(image_base64, validate=True)
+    except binascii.Error:
+        raise HTTPException(status_code=422, detail="image harus berupa base64 yang valid")
 
 
 @app.post("/recommend")
@@ -95,14 +109,11 @@ def chat_with_bot(request: ChatRequest) -> dict:
 
     image = None
     if request.image is not None:
-        try:
-            image = base64.b64decode(request.image, validate=True)
-        except binascii.Error:
-            raise HTTPException(status_code=422, detail="image harus berupa base64 yang valid")
+        image = decode_image(request.image)
 
     messages = [message.model_dump() for message in request.messages]
     try:
-        reply, cakes = chat(messages, image)
+        reply, cakes, classification = chat(messages, image)
     except InvalidImageError as error:
         raise HTTPException(status_code=422, detail=str(error))
     except MissingApiKeyError as error:
@@ -112,4 +123,13 @@ def chat_with_bot(request: ChatRequest) -> dict:
 
     for cake in cakes:
         cake["gambar"] = image_url(cake["gambar"])
-    return {"reply": reply, "cakes": cakes}
+    return {"reply": reply, "cakes": cakes, "classification": classification}
+
+
+@app.post("/classify")
+def classify_image(request: ClassifyRequest) -> dict:
+    image = decode_image(request.image)
+    try:
+        return classify(image)
+    except InvalidImageError as error:
+        raise HTTPException(status_code=422, detail=str(error))
